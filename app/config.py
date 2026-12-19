@@ -13,8 +13,8 @@ class Settings(BaseSettings):
     aws_access_secret_key:str =""
     aws_region:str ="ap-south-1"
     aws_session_token:str =""
-    aws_bedrock_chat_model:str="amazon.nova-lite-v1:0"
-    aws_bedrock_embed_model:str="amazon.titan-embed-text-v2:0"
+    google_chat_model:str="gemini-3.1-flash-lite"
+    google_embed_model:str="gemini-embedding-001"
     rius_api_key:str=""
     rius_service_name:str="enterpise-customer-support-aws-genai"
     rius_capture_content:bool= False

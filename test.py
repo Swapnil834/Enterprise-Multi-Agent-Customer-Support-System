@@ -1,7 +1,3 @@
-#from app.config import settings
+from app.services.llm import response
 
-#print(settings.aws_access_key_id)
-
-from app.db import init
-
-init()
+print(response("what is galaxy?"))

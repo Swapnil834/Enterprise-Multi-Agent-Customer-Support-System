@@ -1,5 +1,5 @@
 """FastAPI API: real cloud services, durable conversation, isolated Pinecone memory."""
-import uuid, json, logging
+import uuid, logging
 from pathlib import Path
 import rius
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -12,7 +12,7 @@ from app.config import settings
 from app.db import init, connect, message, event, policies, history, save_fact, facts
 from app.services.guardrails import validate
 from app.services.facts import extract_facts
-from app.services.memory import seed_policies, upsert_fact, index
+from app.services.memory import seed_policies, upsert_fact
 from app.agents.workflow import build
 
 
@@ -37,8 +37,8 @@ def startup():
     checkpointer = _checkpoint_context.__enter__()
     checkpointer.setup()
     workflow = build(checkpointer)
-    # Fail startup loudly if Pinecone/Bedrock ingestion cannot initialize.
-    result = seed_policies(policies())
+    # Fail startup loudly if Pinecone policy ingestion cannot initialize.
+    result = seed_policies()
     event('system', 'knowledge_seeded', result)
 
 
@@ -130,7 +130,11 @@ def knowledge():
 def orders():
     # Local teaching dashboard only: protect this endpoint before internet deployment.
     with connect() as c:
-        rows=c.execute('SELECT id,status,amount,refunded FROM orders ORDER BY id').fetchall()
+        rows=c.execute(
+            "SELECT id, status, amount, "
+            "COALESCE((details->>'refunded')::boolean, false) AS refunded "
+            'FROM orders ORDER BY id'
+        ).fetchall()
     return {'orders':[dict(r,amount=float(r['amount'])) for r in rows]}
 
 @app.get('/api/history/{thread_id}')

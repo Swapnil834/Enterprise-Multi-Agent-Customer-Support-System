@@ -32,7 +32,10 @@ def init():
                   'id UUID PRIMARY KEY, thread_id TEXT NOT NULL, '
                   'order_id TEXT NOT NULL REFERENCES orders(id), '
                   'amount NUMERIC(12,2), reason TEXT, status TEXT NOT NULL DEFAULT \'pending\', '
+                  'decision TEXT, decided_at TIMESTAMPTZ, '
                   'created_at TIMESTAMPTZ NOT NULL DEFAULT now())')
+        c.execute('ALTER TABLE refund_requests ADD COLUMN IF NOT EXISTS decision TEXT')
+        c.execute('ALTER TABLE refund_requests ADD COLUMN IF NOT EXISTS decided_at TIMESTAMPTZ')
         c.execute('CREATE TABLE IF NOT EXISTS memory_facts('
                   'thread_id TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, '
                   'updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), '
@@ -58,7 +61,11 @@ def init():
 
 def get_order(order_id):
     with connect() as c:
-        return c.execute('SELECT * FROM orders WHERE id = %s', (order_id,)).fetchone()
+        row = c.execute('SELECT * FROM orders WHERE id = %s', (order_id,)).fetchone()
+    if row is None:
+        return None
+    details = row.pop('details', None) or {}
+    return {**details, **row}
 
 
 def add_message(thread_id, role, content):
@@ -73,18 +80,65 @@ def get_messages(thread_id):
                          'ORDER BY created_at, id', (thread_id,)).fetchall()
 
 
+def history(thread_id, limit=20):
+    with connect() as c:
+        rows = c.execute(
+            'SELECT role, content FROM messages WHERE thread_id = %s '
+            'ORDER BY created_at DESC, id DESC LIMIT %s',
+            (thread_id, limit),
+        ).fetchall()
+    return list(reversed(rows))
+
+
 def add_event(thread_id, kind, detail):
     with connect() as c:
         c.execute('INSERT INTO events(id, thread_id, kind, detail) VALUES(%s, %s, %s, %s)',
                   (uuid.uuid4(), thread_id, kind, Jsonb(detail)))
 
 
-def create_refund_request(thread_id, order_id, amount, reason):
+def policies():
+    with connect() as c:
+        return c.execute(
+            'SELECT id, title, body AS text FROM knowledge_documents ORDER BY id'
+        ).fetchall()
+
+
+def create_refund_request(thread_id, order_id, amount, reason='Customer requested a refund'):
     rid = uuid.uuid4()
     with connect() as c:
         c.execute('INSERT INTO refund_requests(id, thread_id, order_id, amount, reason) '
                   'VALUES(%s, %s, %s, %s, %s)', (rid, thread_id, order_id, amount, reason))
     return str(rid)
+
+
+def record_refund_request(thread_id, order_id, amount, reason='Customer requested a refund'):
+    return create_refund_request(thread_id, order_id, amount, reason)
+
+
+def decide_refund_request(request_id, approved):
+    decision = 'approved' if approved else 'rejected'
+    request_id = uuid.UUID(str(request_id))
+    with connect() as c:
+        row = c.execute(
+            'SELECT order_id, status, decision FROM refund_requests WHERE id = %s FOR UPDATE',
+            (request_id,),
+        ).fetchone()
+        if row is None:
+            raise LookupError(f'Refund request {request_id} was not found')
+        if row['status'] != 'pending':
+            return row['decision'] or row['status']
+        c.execute(
+            'UPDATE refund_requests SET status = %s, decision = %s, decided_at = now() '
+            'WHERE id = %s',
+            (decision, decision, request_id),
+        )
+        if approved:
+            c.execute(
+                "UPDATE orders SET details = jsonb_set(details, '{refunded}', 'true'::jsonb, true) "
+                'WHERE id = %s',
+                (row['order_id'],),
+            )
+    return decision
 
 
 def remember(thread_id, key, value):
@@ -98,6 +152,22 @@ def recall(thread_id):
     with connect() as c:
         rows = c.execute('SELECT key, value FROM memory_facts WHERE thread_id = %s', (thread_id,)).fetchall()
     return {r['key']: r['value'] for r in rows}
+
+
+def message(thread_id, role, content):
+    add_message(thread_id, role, content)
+
+
+def event(thread_id, kind, detail):
+    add_event(thread_id, kind, detail)
+
+
+def save_fact(thread_id, key, value):
+    remember(thread_id, key, value)
+
+
+def facts(thread_id):
+    return recall(thread_id)
 
 
 if __name__ == '__main__':

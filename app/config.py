@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     tavily_api_key:str = ""
     weather_api_key:str = ""
     pinecone_api_key:str=""
-    pinecone_index:str="enterprise-multi-agent"
+    pinecone_index:str="enterprise-multi-agent-vectors"
     pinecone_cloud:str="AWS"
     pinecone_region:str="us-east-1"
     aws_access_key_id:str = ""
@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     aws_region:str ="ap-south-1"
     aws_session_token:str =""
     google_chat_model:str="gemini-3.1-flash-lite"
-    google_embed_model:str="gemini-embedding-001"
+    pinecone_embedding_model:str="llama-text-embed-v2"
     rius_api_key:str=""
     rius_service_name:str="enterpise-customer-support-aws-genai"
     rius_capture_content:bool= False

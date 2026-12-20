@@ -69,7 +69,10 @@ def order_agent(s):
 def policy_agent(s):
     passages = search_policies(s['question'])
     event(s['thread_id'], 'policy_agent', {'source': 'pinecone', 'matches': len(passages)})
-    return {'policy': '\n\n'.join(passages), 'policy_source': 'pinecone'}
+    policy_text = '\n\n'.join(
+        f"{passage['title']}: {passage['text']}" for passage in passages
+    )
+    return {'policy': policy_text, 'policy_source': 'pinecone'}
 
 def route(s):
     return 'order_agent' if s['intent'] in ('refund', 'status') else ('policy_agent' if s['intent']=='policy' else 'answer_agent')

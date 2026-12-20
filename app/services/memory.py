@@ -5,7 +5,7 @@ from pathlib import Path
 from app.config import settings
 
 DIM = 1024
-EMBED_MODEL = settings.google_embed_model   # 1024-dimensional, hosted by Pinecone
+EMBED_MODEL = settings.pinecone_embedding_model
 POLICY_NS = 'policies'
 DATA = Path(__file__).resolve().parents[2] / 'data'
 BATCH = 90                              # texts per embed call (service limit is 96)
@@ -57,7 +57,7 @@ def embed(texts, kind):
     """kind is 'passage' for stored text and 'query' for search text."""
     out = []
     for i in range(0, len(texts), BATCH):
-        res = client().inference.embed(model=settings.google_embed_model, inputs=texts[i:i + BATCH],
+        res = client().inference.embed(model=EMBED_MODEL, inputs=texts[i:i + BATCH],
                                        parameters={'input_type': kind, 'truncate': 'END'})
         out.extend(_vector(e) for e in res)
     return out
@@ -88,6 +88,15 @@ def search_policies(query, top_k=3):
              'score': m.score} for m in res.matches]
 
 
+def upsert_fact(thread_id, key, value):
+    text = f'{key}: {value}'
+    index().upsert(namespace=_ns(thread_id), vectors=[{
+        'id': _hash('fact', key),
+        'values': embed([text], 'passage')[0],
+        'metadata': {'text': text, 'kind': 'fact', 'ts': int(time.time())},
+    }])
+
+
 def remember(thread_id, text, kind='fact'):
     """Store one memory for this thread only. The same text is stored once."""
     index().upsert(namespace=_ns(thread_id), vectors=[
@@ -101,6 +110,10 @@ def recall(thread_id, query, top_k=5):
                         top_k=top_k, include_metadata=True)
     return [{'text': m.metadata['text'], 'kind': m.metadata.get('kind', 'fact'),
              'score': m.score} for m in res.matches]
+
+
+def search_memories(thread_id, query, top_k=5):
+    return [memory['text'] for memory in recall(thread_id, query, top_k)]
 
 
 def forget_thread(thread_id):
